@@ -93,6 +93,18 @@ mark.b2{background:rgba(80,150,255,.26)} mark.p{background:rgba(255,105,160,.28)
 #ctx .it{padding:7px 10px;border-radius:6px;cursor:pointer;color:var(--text)}
 #ctx .it:hover{background:#eef1f5}
 #ctx .sep{height:1px;background:var(--line);margin:4px 2px}
+#q{display:block;width:calc(100% - 32px);margin:2px 16px 10px;padding:8px 12px 8px 30px;border:1px solid var(--line);
+  border-radius:9px;font:13.5px var(--ui);color:var(--text);outline:none;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a828c' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center}
+#q:focus{border-color:#9fb4cf}
+body.searching .tabs{display:none}
+#toc .res a{font-size:13px;line-height:1.6}
+#toc .res .t{display:block;font-size:11.5px;color:var(--accent);margin-bottom:2px}
+#toc .res b{background:rgba(255,212,0,.45);font-weight:inherit;border-radius:2px}
+#toc .cnt{padding:2px 12px 8px;font-size:12px;color:var(--muted)}
+#toc li a .st{float:right;font-size:11px;color:var(--accent)}
+.b.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%{background:rgba(80,150,255,.22)}100%{background:transparent}}
 nav.pn{display:flex;justify-content:space-between;gap:20px;margin-top:60px;padding-top:24px;border-top:1px solid var(--line);font-family:var(--ui);font-size:14px}
 nav.pn a{border:0;max-width:48%}
 nav.pn a small{display:block;color:var(--muted);font-size:12px;margin-bottom:3px}
@@ -114,6 +126,7 @@ nav.pn .r{text-align:right;margin-left:auto}
 <body>
 <aside id="side">
   <div class="brand">Neel Nanda 博客中译<small>Translations of Neel Nanda’s blog</small></div>
+  <input id="q" type="search" placeholder="搜索中文或英文" autocomplete="off">
   <div class="tabs" id="tabs"></div>
   <ul id="toc"></ul>
 </aside>
@@ -142,7 +155,7 @@ function drawTabs(){
 }
 function drawToc(cur){
   toc.innerHTML = ARTS.filter(a => a.col === col).map(a =>
-    `<li><a href="#${a.id}" class="${a.id===cur?'cur':''}">${a.zh}<span>${a.date?fmtDate(a.date):'LessWrong'}</span></a></li>`).join('');
+    `<li><a href="#${a.id}" class="${a.id===cur?'cur':''}">${a.zh}<span>${a.date?fmtDate(a.date):'LessWrong'}${stTag(a.id)}</span></a></li>`).join('');
 }
 function block(b){
   const hasEn = b.en !== undefined && b.en !== '';
@@ -159,7 +172,7 @@ function block(b){
 function show(id){
   const a = byId[id] || ARTS.find(x => x.col === col) || ARTS[0];
   if (a.col !== col) { col = a.col; drawTabs(); }
-  drawToc(a.id);
+  if (!document.body.classList.contains('searching')) drawToc(a.id);
   const bilingual = a.b.some(b => b.en);
   seg.classList.toggle('hide', !bilingual);
   const m = bilingual ? mode : 'zh';
@@ -182,7 +195,7 @@ tabs.onclick = e => { const c = e.target.closest('button'); if (!c) return;
   col = c.dataset.c; drawTabs(); location.hash = ARTS.find(a => a.col === col).id; };
 seg.onclick = e => { const b = e.target.closest('button'); if (!b) return;
   mode = b.dataset.m; try { localStorage.setItem('nn-mode', mode); } catch (e) {}
-  const y = scrollY; show(location.hash.slice(1)); scrollTo(0, y); };
+  const y = scrollY; show(location.hash.slice(1)); scrollTo(0, y); if (q.value) runSearch(); };
 
 /* ---------- 荧光笔与右键菜单 ---------- */
 const COLORS = [['y','#ffd400'],['g','#46c878'],['b2','#5096ff'],['p','#ff69a0']];
@@ -247,9 +260,70 @@ ctx.addEventListener('click', e => {
 addEventListener('mousedown', e => { if (!ctx.contains(e.target)) hideCtx(); });
 addEventListener('scroll', hideCtx, {passive: true});
 
+
+/* ---------- 阅读进度 ---------- */
+let POS = {};
+try { POS = JSON.parse(localStorage.getItem('nn-pos') || '{}'); } catch (e) {}
+function savePos(){ try { localStorage.setItem('nn-pos', JSON.stringify(POS)); } catch (e) {} }
+function stTag(id){ const s = POS[id]; if (!s) return '';
+  return s.done ? '<b class="st">✓ 已读</b>' : (s.p > 2 ? `<b class="st">读到 ${s.p}%</b>` : ''); }
+const curId = () => (byId[location.hash.slice(1)] || ARTS.find(x => x.col === col) || ARTS[0]).id;
+let jump = null;   // 搜索结果要跳到的段落：{id, bi, en}，en 表示匹配在英文里
+function land(){
+  const bs = blocks();
+  if (jump && jump.id === curId()) {
+    const b = bs[jump.bi], en = jump.en; jump = null;
+    if (b) { if (en && !art.classList.contains('par')) b.classList.add('open');
+      b.scrollIntoView({block:'center'}); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); return; }
+  }
+  const s = POS[curId()];
+  if (s && s.b > 0 && !s.done && bs[s.b]) bs[s.b].scrollIntoView({block:'start'}); else scrollTo(0, 0);
+}
+let tPos = 0;
+addEventListener('scroll', () => { clearTimeout(tPos); tPos = setTimeout(() => {
+  const bs = blocks(); if (!bs.length) return;
+  let i = bs.findIndex(b => b.getBoundingClientRect().bottom > 80); if (i < 0) i = bs.length - 1;
+  const id = curId(), end = innerHeight + scrollY >= document.body.scrollHeight - 40;
+  const old = POS[id] || {}, p = end ? 100 : Math.round(i / bs.length * 100);
+  POS[id] = {b: i, p: Math.max(old.p || 0, p), done: old.done || end};
+  savePos(); if (!document.body.classList.contains('searching')) { const y = toc.parentElement.scrollTop; drawToc(id); toc.parentElement.scrollTop = y; }
+}, 300); }, {passive: true});
+
+/* ---------- 全文搜索 ---------- */
+const q = document.getElementById('q');
+const plain = h => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const INDEX = [];
+ARTS.forEach(a => { let bi = 0; a.b.forEach(b => { if (b.t === 'img') return;
+  INDEX.push({id: a.id, title: a.zh, bi, zh: plain(b.zh || ''), en: plain(b.en || '')}); bi++; }); });
+function snip(s, i, n){ const a = Math.max(0, i - 24), b = Math.min(s.length, i + n + 40);
+  return (a ? '…' : '') + esc(s.slice(a, i)) + '<b>' + esc(s.slice(i, i + n)) + '</b>' + esc(s.slice(i + n, b)) + (b < s.length ? '…' : ''); }
+function runSearch(){
+  const w = q.value.trim().toLowerCase();
+  if (!w) { document.body.classList.remove('searching'); drawToc(curId()); return; }
+  document.body.classList.add('searching');
+  const hits = [];
+  for (const r of INDEX) {
+    let i = r.zh.toLowerCase().indexOf(w), en = false;
+    if (i < 0) { i = r.en.toLowerCase().indexOf(w); en = i >= 0; }
+    if (i >= 0) hits.push({r, i, en});
+  }
+  toc.innerHTML = `<li class="cnt">${hits.length ? hits.length + ' 处' : '没有找到'}</li>` + hits.slice(0, 200).map((h, k) =>
+    `<li class="res"><a href="#${h.r.id}" data-k="${k}"><span class="t">${h.r.title}</span>${snip(h.en ? h.r.en : h.r.zh, h.i, w.length)}</a></li>`).join('');
+  toc._hits = hits;
+}
+let tQ = 0; q.addEventListener('input', () => { clearTimeout(tQ); tQ = setTimeout(runSearch, 150); });
+q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; runSearch(); } });
+toc.addEventListener('click', e => {
+  const a = e.target.closest('a[data-k]'); if (!a) return;
+  const h = toc._hits[+a.dataset.k]; jump = {id: h.r.id, bi: h.r.bi, en: h.en};
+  if (curId() === h.r.id) { e.preventDefault(); land(); }
+  document.body.classList.remove('menu');
+});
+
 document.getElementById('menu').onclick = () => document.body.classList.toggle('menu');
-addEventListener('hashchange', () => { show(location.hash.slice(1)); scrollTo(0,0); });
-drawTabs(); show(location.hash.slice(1));
+addEventListener('hashchange', () => { show(location.hash.slice(1)); land(); });
+drawTabs(); show(location.hash.slice(1)); land();
 </script>
 </body>
 </html>
