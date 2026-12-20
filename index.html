@@ -117,7 +117,13 @@ body.searching .tabs{display:none}
 .gl .gd{font-size:16px;line-height:1.85;margin:6px 0}
 .gl .ga{font:12.5px var(--ui);display:flex;flex-wrap:wrap;gap:4px 14px}
 .gl.flash{animation:flash 1.6s ease-out}
-nav.pn{display:flex;justify-content:space-between;gap:20px;margin-top:60px;padding-top:24px;border-top:1px solid var(--line);font-family:var(--ui);font-size:14px}
+.rd{font:12.5px var(--ui);color:var(--muted);background:none;border:1px solid var(--line);border-radius:999px;
+  padding:3px 11px;margin-left:10px;cursor:pointer;vertical-align:1px}
+.rd:hover{border-color:#9fb4cf;color:var(--accent)}
+.rd.on{color:var(--accent);border-color:#b9cbe0;background:#f2f6fb}
+.rdend{text-align:center;margin-top:50px}
+.rdend .rd{font-size:14px;padding:7px 20px;margin:0}
+nav.pn{display:flex;justify-content:space-between;gap:20px;margin-top:30px;padding-top:24px;border-top:1px solid var(--line);font-family:var(--ui);font-size:14px}
 nav.pn a{border:0;max-width:48%}
 nav.pn a small{display:block;color:var(--muted);font-size:12px;margin-bottom:3px}
 nav.pn .r{text-align:right;margin-left:auto}
@@ -211,8 +217,10 @@ function show(id){
   art.className = m === 'par' ? 'par' : '';
   art.innerHTML =
     `<header class="head"><h1>${a.zh}</h1><div class="en">${a.en}</div>
-      <div class="meta">${a.date?fmtDate(a.date)+' · ':''}<a href="${a.url}" target="_blank" rel="noopener">原文</a>${a.by?' · 译者：'+a.by:''}</div></header>` +
+      <div class="meta">${a.date?fmtDate(a.date)+' · ':''}<a href="${a.url}" target="_blank" rel="noopener">原文</a>${a.by?' · 译者：'+a.by:''}
+      <button class="rd${READ[a.id]?' on':''}">${readBtn(a.id)}</button></div></header>` +
     a.b.map(block).join('') +
+    `<div class="rdend"><button class="rd${READ[a.id]?' on':''}">${readBtn(a.id)}</button></div>` +
     `<nav class="pn">${prev?`<a href="#${prev.id}"><small>上一篇</small>${prev.zh}</a>`:''}${next?`<a class="r" href="#${next.id}"><small>下一篇</small>${next.zh}</a>`:''}</nav>`;
   applyHL(a.id);
   document.title = a.zh + ' · Neel Nanda 博客中译';
@@ -291,11 +299,21 @@ addEventListener('scroll', hideCtx, {passive: true});
 
 
 /* ---------- 阅读进度 ---------- */
-let POS = {};
-try { POS = JSON.parse(localStorage.getItem('nn-pos') || '{}'); } catch (e) {}
-function savePos(){ try { localStorage.setItem('nn-pos', JSON.stringify(POS)); } catch (e) {} }
-function stTag(id){ const s = POS[id]; if (!s) return '';
-  return s.done ? '<b class="st">✓ 已读</b>' : (s.p > 2 ? `<b class="st">读到 ${s.p}%</b>` : ''); }
+// POS：每篇上次离开时停在第几段、占全文百分之几；READ：自己标记为已读的文章
+let POS = {}, READ = {};
+try { POS = JSON.parse(localStorage.getItem('nn-pos2') || '{}'); READ = JSON.parse(localStorage.getItem('nn-read') || '{}');
+  localStorage.removeItem('nn-pos'); } catch (e) {}
+function savePos(){ try { localStorage.setItem('nn-pos2', JSON.stringify(POS)); localStorage.setItem('nn-read', JSON.stringify(READ)); } catch (e) {} }
+function stTag(id){
+  if (READ[id]) return '<b class="st">✓ 已读</b>';
+  const s = POS[id]; return s && s.p > 2 ? `<b class="st">读到 ${s.p}%</b>` : '';
+}
+function readBtn(id){ return READ[id] ? '✓ 已读' : '标记为已读'; }
+function toggleRead(id){
+  if (READ[id]) delete READ[id]; else READ[id] = true; savePos();
+  art.querySelectorAll('.rd').forEach(x => { x.textContent = readBtn(id); x.classList.toggle('on', !!READ[id]); });
+  const y = toc.parentElement.scrollTop; drawToc(id); toc.parentElement.scrollTop = y;
+}
 const curId = () => location.hash === '#glossary' ? 'glossary' : (byId[location.hash.slice(1)] || ARTS.find(x => x.col === col) || ARTS[0]).id;
 let jump = null;   // 搜索结果要跳到的段落：{id, bi, en}，en 表示匹配在英文里
 function land(){
@@ -306,15 +324,14 @@ function land(){
       b.scrollIntoView({block:'center'}); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); return; }
   }
   const s = POS[curId()];
-  if (s && s.b > 0 && !s.done && bs[s.b]) bs[s.b].scrollIntoView({block:'start'}); else scrollTo(0, 0);
+  if (s && s.b > 0 && bs[s.b]) bs[s.b].scrollIntoView({block:'start'}); else scrollTo(0, 0);
 }
 let tPos = 0;
 addEventListener('scroll', () => { clearTimeout(tPos); tPos = setTimeout(() => {
   const bs = blocks(); if (!bs.length) return;
   let i = bs.findIndex(b => b.getBoundingClientRect().bottom > 80); if (i < 0) i = bs.length - 1;
   const id = curId(), end = innerHeight + scrollY >= document.body.scrollHeight - 40;
-  const old = POS[id] || {}, p = end ? 100 : Math.round(i / bs.length * 100);
-  POS[id] = {b: i, p: Math.max(old.p || 0, p), done: old.done || end};
+  POS[id] = {b: i, p: end ? 100 : Math.round(i / bs.length * 100)};
   savePos(); if (!document.body.classList.contains('searching')) { const y = toc.parentElement.scrollTop; drawToc(id); toc.parentElement.scrollTop = y; }
 }, 300); }, {passive: true});
 
@@ -382,6 +399,7 @@ document.addEventListener('click', e => {
   setTimeout(() => { const d = document.getElementById('g' + a.dataset.gi); if (d) { d.scrollIntoView({block:'start'}); d.classList.remove('flash'); void d.offsetWidth; d.classList.add('flash'); } }, 30);
 });
 
+art.addEventListener('click', e => { if (e.target.closest('.rd')) toggleRead(curId()); });
 document.getElementById('menu').onclick = () => document.body.classList.toggle('menu');
 addEventListener('hashchange', () => { show(location.hash.slice(1)); land(); });
 drawTabs(); show(location.hash.slice(1)); land();
